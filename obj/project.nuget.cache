@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "3pkZZnq2owqiv+CFW1Dgr4bduX06tFI3pFuR7Zop2TcUD3CiNx7dv9pCQUCTMNVBuUnAbgP3RsyjfJoi5hYtWQ==",
+  "success": true,
+  "projectFilePath": "C:\\Users\\VirtualBjorn\\Documents\\Projects\\Stardew Valley Mods\\SharedProfessions\\SharedProfessions.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\VirtualBjorn\\.nuget\\packages\\pathoschild.stardew.modbuildconfig\\4.1.0\\pathoschild.stardew.modbuildconfig.4.1.0.nupkg.sha512"
+  ],
+  "logs": []
+}
