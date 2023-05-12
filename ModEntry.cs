@@ -27,11 +27,22 @@ namespace SharedProfessions
             helper.Events.Player.LevelChanged += this.OnLevelChanged;
             helper.Events.GameLoop.DayEnding += this.OnDayEnding;
             helper.Events.Multiplayer.ModMessageReceived += this.OnModMessageReceived;
+            //helper.Events.GameLoop.UpdateTicked += this.OnUpdateTicked;
         }
 
         /*********
         ** Private methods
         *********/
+        ///// <summary>The method invoked when the game updates its state.</summary>
+        ///// <param name="sender">The event sender.</param>
+        ///// <param name="e">The event arguments.</param>
+        //private void OnUpdateTicked(object sender, EventArgs e)
+        //{
+        //    if (this.LastEvent != null && Game1.CurrentEvent == null)
+        //        this.Monitor.Log($"Event {this.LastEvent.id} just ended!");
+
+        //    this.LastEvent = Game1.CurrentEvent;
+        //}
         /// <summary>The method called before the game ends the current day. This happens before it starts setting
         ///     up the next day and before StardewModdingAPI.Events.IGameLoopEvents.Saving.</summary>
         /// <param name="sender">The event sender.</param>
@@ -132,45 +143,50 @@ namespace SharedProfessions
                     return;
                 }
             }
+            var model = ReadSharedSkillsData();
+            int PlayerIndex = GetPlayerProfessionsDataIndex(e.FromPlayerID);
             if (e.Type == "RequestOriginalProfessions")
             {
-                var model = ReadSharedSkillsData();
                 this.Monitor.Log($"Farmer: {Game1.getFarmer(e.FromPlayerID).displayName} requested original professions", LogLevel.Debug);
-                foreach (ProfessionsData professionsData in model.OriginalProfessions)
-                {
-                    if (professionsData.PlayerID  == e.FromPlayerID)
-                    {
-                        SharedProfessionsMessage message = new();
-                        message.OriginalProfessions = professionsData.Professions;
-                        message.PlayerID = professionsData.PlayerID;
-                        this.Monitor.Log($"Sending Farmer Professions: {message.OriginalProfessions}", LogLevel.Debug);
-                        this.Helper.Multiplayer.SendMessage(message, "OriginalProfessions", modIDs: new[] { this.ModManifest.UniqueID });
-                        break;
-                    }
-                }
+                SharedProfessionsMessage message = new();
+                message.OriginalProfessions = model.OriginalProfessions[PlayerIndex].Professions;
+                message.PlayerID = model.OriginalProfessions[PlayerIndex].PlayerID;
+                this.Monitor.Log($"Sending Farmer Professions: {message.OriginalProfessions}", LogLevel.Debug);
+                this.Helper.Multiplayer.SendMessage(message, "OriginalProfessions", modIDs: new[] { this.ModManifest.UniqueID });
             }
             else if (e.Type == "OnUpdateProfessions")
             {
                 SharedProfessionsMessage message = e.ReadAs<SharedProfessionsMessage>();
-                var model = ReadSharedSkillsData();
-                foreach (ProfessionsData professionsData in model.OriginalProfessions)
+                model.OriginalProfessions[PlayerIndex].Professions = message.OriginalProfessions;
+                SaveSharedSkillsData(model);
+            }
+            else if (e.Type == "PendingLevelChangedUpdates")
+            {
+                SharedProfessionsMessage message = e.ReadAs<SharedProfessionsMessage>();
+                model.OriginalProfessions[PlayerIndex].PendingLevelChangedUpdates = message.PendingLevelChangedUpdates;
+                SaveSharedSkillsData(model);
+            }
+        }
+
+        private int GetPlayerProfessionsDataIndex(long PlayerID)
+        {
+            var model = ReadSharedSkillsData();
+            foreach (ProfessionsData professionsData in model.OriginalProfessions)
+            {
+                if (professionsData.PlayerID == PlayerID)
                 {
-                    if (professionsData.PlayerID == e.FromPlayerID)
-                    {
-                        int ExistingIndex = model.OriginalProfessions.IndexOf(professionsData);
-                        model.OriginalProfessions.RemoveAt(ExistingIndex);
-                        professionsData.Professions = message.OriginalProfessions;
-                        model.OriginalProfessions.Insert(ExistingIndex, professionsData);
-                        SaveSharedSkillsData(model);
-                        break;
-                    }
+                    return model.OriginalProfessions.IndexOf(professionsData);
                 }
             }
+            return -1;
         }
 
         private void UpdateOriginalProfessions(long PlayerID, IList<int> Professions)
         {
             var model = ReadSharedSkillsData();
+            int PlayerIndex = GetPlayerProfessionsDataIndex(PlayerID);
+            model.OriginalProfessions[PlayerIndex].Professions = Professions;
+            SaveSharedSkillsData(model);
             foreach (ProfessionsData professionsData in model.OriginalProfessions)
             {
                 if (professionsData.PlayerID == PlayerID)
@@ -206,7 +222,7 @@ namespace SharedProfessions
                 return;
             }
             var model = ReadSharedSkillsData();
-            foreach(ProfessionsData professionsData in model.OriginalProfessions)
+            foreach (ProfessionsData professionsData in model.OriginalProfessions)
             {
                 if (professionsData.PlayerID == who.UniqueMultiplayerID)
                 {
@@ -228,6 +244,12 @@ namespace SharedProfessions
                     if (farmhand.UniqueMultiplayerID != who.UniqueMultiplayerID && !who.professions.Contains(profession))
                     {
                         who.professions.Add(profession);
+                        if (profession == 24)
+                            who.maxHealth += 15;
+                        if (profession == 27)
+                            who.maxHealth += 25;
+                        if (who.health != who.maxHealth)
+                            who.health = who.maxHealth;
                     }
                 }
             }

@@ -11,5 +11,6 @@ namespace SharedProfessions
     {
         public long PlayerID { get; set; }
         public IList<int> Professions { get; set; }
+        public bool PendingLevelChangedUpdates { get; set; }
     }
 }
