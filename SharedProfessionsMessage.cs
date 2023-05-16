@@ -8,5 +8,6 @@ namespace SharedProfessions
         public long PlayerID { get; set; }
         public int Skill { get; set; }
         public int SkillLevel { get; set; }
+        public IList<int> ExcludedProfessions { get; set; }
     }
 }

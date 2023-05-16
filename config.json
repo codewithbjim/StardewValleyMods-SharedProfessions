@@ -1,0 +1,42 @@
+{
+    "Farming": {
+        "Rancher": true,
+        "Tiller": true,
+        "Coopmaster": true,
+        "Shepherd": true,
+        "Artisan": true,
+        "Agriculturist": true
+    },
+    "Fishing": {
+        "Fisher": true,
+        "Trapper": true,
+        "Angler": true,
+        "Pirate": true,
+        "Mariner": true,
+        "Luremaster": true
+    },
+    "Foraging": {
+        "Forester": true,
+        "Gatherer": true,
+        "Lumberjack": true,
+        "Tapper": true,
+        "Botanist": true,
+        "Tracker": true
+    },
+    "Mining": {
+        "Miner": true,
+        "Geologist": true,
+        "Blacksmith": true,
+        "Prospector": true,
+        "Excavator": true,
+        "Gemologist": true
+    },
+    "Combat": {
+        "Fighter": true,
+        "Scout": true,
+        "Brute": true,
+        "Defender": true,
+        "Acrobat": true,
+        "Desperado": true
+    }
+}

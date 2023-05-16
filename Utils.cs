@@ -70,7 +70,7 @@ namespace SharedProfessions
         // Update Farmer Professions
         public static IList<int> GetUpdatedFarmerProfessions(Farmer farmer)
         {
-            Monitor.Log($"Updating Farmer Professions - Before: {farmer.professions}", LogLevel.Debug);
+            Monitor.Log($"Updating Farmer Professions - Before: {farmer.professions}", LogLevel.Trace);
             foreach (Farmer farmhand in Game1.getAllFarmers())
             {
                 foreach (int profession in farmhand.professions)
@@ -81,7 +81,7 @@ namespace SharedProfessions
                     }
                 }
             }
-            Monitor.Log($"Updating Farmer Professions - After: {farmer.professions}", LogLevel.Debug);
+            Monitor.Log($"Updating Farmer Professions - After: {farmer.professions}", LogLevel.Trace);
             return farmer.professions;
         }
     }
