@@ -5,10 +5,6 @@ I found it very annoying to log an offline farmhand just to gain their professio
 
 This mod does not modify the save file, I made it this way so that you can still enjoy the original profession perks if you want to uninstall the mod.
 
-Done:
-* Share Professions (ALL)
-* Level Up Changes updates across all farmers~
-
 TODO:
 * Add configurations to set which professions are shared.
 * And other improvements.

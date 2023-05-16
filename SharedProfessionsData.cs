@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Dynamic;
 
 namespace SharedProfessions
 {
@@ -9,8 +10,8 @@ namespace SharedProfessions
 
     class ProfessionsData
     {
+        public string DisplayName { get; set; }
         public long PlayerID { get; set; }
         public IList<int> Professions { get; set; }
-        public bool PendingLevelChangedUpdates { get; set; }
     }
 }

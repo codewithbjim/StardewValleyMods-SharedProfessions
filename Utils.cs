@@ -1,0 +1,88 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using StardewModdingAPI;
+using StardewValley;
+
+namespace SharedProfessions
+{
+    internal class Utils
+    {
+        private static IModHelper Helper;
+        private static IMonitor Monitor;
+
+        internal static void Initialize(IMonitor monitor, IModHelper helper)
+        {
+            Monitor = monitor;
+            Helper = helper;
+        }
+
+        public static void SaveSharedProfessionsData(SharedProfessionsData model, bool isBackup = false)
+        {
+            var oldSharedProfessionsData = ReadSharedProfessionsData();
+            if (oldSharedProfessionsData.OriginalProfessions.Count != 0 && isBackup)
+            {
+                Helper.Data.WriteJsonFile("backup/" + Game1.GetSaveGameName() + "-" + DateTime.Now.ToString("yyyyMMddHHmm") + ".json", oldSharedProfessionsData);
+            }
+            Helper.Data.WriteJsonFile(Game1.GetSaveGameName() + ".json", model);
+        }
+
+        public static SharedProfessionsData ReadSharedProfessionsData()
+        {
+            return Helper.Data.ReadJsonFile<SharedProfessionsData>(Game1.GetSaveGameName() + ".json");
+        }
+
+        public static void UpdateProfessionsData(ProfessionsData professionsData)
+        {
+            var model = ReadSharedProfessionsData();
+            int PlayerIndex = GetPlayerProfessionsDataIndex(professionsData.PlayerID);
+            model.OriginalProfessions[PlayerIndex] = professionsData;
+            SaveSharedProfessionsData(model);
+        }
+
+        public static void UpdateOriginalProfessions(long PlayerID, IList<int> professions)
+        {
+            var model = ReadSharedProfessionsData();
+            int PlayerIndex = GetPlayerProfessionsDataIndex(PlayerID);
+            model.OriginalProfessions[PlayerIndex].Professions = professions;
+            SaveSharedProfessionsData(model);
+        }
+
+        public static int GetPlayerProfessionsDataIndex(long PlayerID)
+        {
+            var model = ReadSharedProfessionsData();
+            foreach (ProfessionsData professionsData in model.OriginalProfessions)
+            {
+                if (professionsData.PlayerID == PlayerID)
+                {
+                    return model.OriginalProfessions.IndexOf(professionsData);
+                }
+            }
+            return -1;
+        }
+
+        public static ProfessionsData GetCurrentPlayerData(long PlayerID)
+        {
+            var model = ReadSharedProfessionsData();
+            return model.OriginalProfessions[GetPlayerProfessionsDataIndex(PlayerID)];
+        }
+
+        // Update Farmer Professions
+        public static IList<int> GetUpdatedFarmerProfessions(Farmer farmer)
+        {
+            Monitor.Log($"Updating Farmer Professions - Before: {farmer.professions}", LogLevel.Debug);
+            foreach (Farmer farmhand in Game1.getAllFarmers())
+            {
+                foreach (int profession in farmhand.professions)
+                {
+                    if (farmhand.UniqueMultiplayerID != farmer.UniqueMultiplayerID && !farmer.professions.Contains(profession))
+                    {
+                        farmer.professions.Add(profession);
+                    }
+                }
+            }
+            Monitor.Log($"Updating Farmer Professions - After: {farmer.professions}", LogLevel.Debug);
+            return farmer.professions;
+        }
+    }
+}

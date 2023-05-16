@@ -1,18 +1,18 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using HarmonyLib;
 using Microsoft.Xna.Framework;
+using SharedProfessions.Patches;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
-using StardewModdingAPI.Utilities;
 using StardewValley;
+using System.Collections.Generic;
 
 namespace SharedProfessions
 {
     /// <summary>The mod entry point.</summary>
     internal sealed class ModEntry : Mod
     {
-        private Farmer who;
-        private bool PendingLevelChangedUpdates;
+        private Farmer farmer;
+        private readonly IList<long> disconnectedFarmhands = new List<long>();
 
         /*********
         ** Public methods
@@ -21,61 +21,87 @@ namespace SharedProfessions
         /// <param name="helper">Provides simplified APIs for writing mods.</param>
         public override void Entry(IModHelper helper)
         {
+
+            var harmony = new Harmony(ModManifest.UniqueID);
+
+            LevelUpMenuPatches.Initialize(Monitor, Helper, ModManifest);
+            harmony.Patch(
+                original: AccessTools.Method(typeof(StardewValley.Menus.LevelUpMenu), nameof(StardewValley.Menus.LevelUpMenu.update)),
+                prefix: new HarmonyMethod(typeof(LevelUpMenuPatches), nameof(LevelUpMenuPatches.Update_PreFix))
+            );
+
+            harmony.Patch(
+                original: AccessTools.Method(typeof(StardewValley.Menus.IClickableMenu), nameof(StardewValley.Menus.IClickableMenu.exitThisMenu)),
+                prefix: new HarmonyMethod(typeof(LevelUpMenuPatches), nameof(LevelUpMenuPatches.ExitThisMenu_PreFix))
+            );
+
             helper.Events.GameLoop.SaveLoaded += this.OnSaveLoaded;
             helper.Events.GameLoop.Saved += this.OnSaved;
             helper.Events.GameLoop.Saving += this.OnSaving;
-            helper.Events.Player.LevelChanged += this.OnLevelChanged;
-            helper.Events.GameLoop.DayEnding += this.OnDayEnding;
+            helper.Events.GameLoop.DayStarted += OnDayStarted;
             helper.Events.Multiplayer.ModMessageReceived += this.OnModMessageReceived;
-            //helper.Events.GameLoop.UpdateTicked += this.OnUpdateTicked;
+            helper.Events.Multiplayer.PeerDisconnected += OnPeerDisconnected;
+            helper.Events.Multiplayer.PeerConnected += OnPeerConnected;
+
+            Utils.Initialize(Monitor, helper);
         }
 
         /*********
         ** Private methods
         *********/
-        ///// <summary>The method invoked when the game updates its state.</summary>
-        ///// <param name="sender">The event sender.</param>
-        ///// <param name="e">The event arguments.</param>
-        //private void OnUpdateTicked(object sender, EventArgs e)
-        //{
-        //    if (this.LastEvent != null && Game1.CurrentEvent == null)
-        //        this.Monitor.Log($"Event {this.LastEvent.id} just ended!");
-
-        //    this.LastEvent = Game1.CurrentEvent;
-        //}
-        /// <summary>The method called before the game ends the current day. This happens before it starts setting
-        ///     up the next day and before StardewModdingAPI.Events.IGameLoopEvents.Saving.</summary>
+        /// <summary>The method called after the game begins a new day (including when the player loads a save).</summary>
         /// <param name="sender">The event sender.</param>
         /// <param name="e">The event arguments.</param>
-        private void OnDayEnding(object sender, DayEndingEventArgs e)
+        private void OnDayStarted(object sender, DayStartedEventArgs e)
         {
-            if (PendingLevelChangedUpdates)
-            {
-                RevertFarmerProfessions();
-            }
-            return;
+            var model = Utils.ReadSharedProfessionsData();
+            Utils.SaveSharedProfessionsData(model, true);
         }
+        /// <summary>The method called after the connection with a peer is severed.</summary>
+        /// <param name="sender">The event sender.</param>
+        /// <param name="e">The event arguments.</param>
+        private void OnPeerDisconnected(object sender, PeerDisconnectedEventArgs e)
+        {
+            if (Context.IsMainPlayer)
+            {
+                Monitor.Log($"Peer Disconnected: {e.Peer.PlayerID}", LogLevel.Debug);
+                disconnectedFarmhands.Add(e.Peer.PlayerID);
+            }
+        }
+
+        /// <summary>The method called after the connection is approved by the game.</summary>
+        /// <param name="sender">The event sender.</param>
+        /// <param name="e">The event arguments.</param>
+        private void OnPeerConnected(object sender, PeerConnectedEventArgs e)
+        {
+            if (Context.IsMainPlayer)
+            {
+                disconnectedFarmhands.Remove(e.Peer.PlayerID);
+                SendOriginalProfessions(e.Peer.PlayerID);
+            }
+        }
+
         /// <summary>The method called after the player loads a save slot and the world is initialized.</summary>
         /// <param name="sender">The event sender.</param>
         /// <param name="e">The event arguments.</param>
         private void OnSaveLoaded(object sender, SaveLoadedEventArgs e)
         {
-            who = Game1.player;
-            if (!who.IsMainPlayer)
+            farmer = Game1.player;
+            if (!farmer.IsMainPlayer)
             {
                 UpdateFarmerProfessions();
                 return;
             }
             var model = new SharedProfessionsData();
-            SaveSharedSkillsData(model);
-            foreach (Farmer farmer in Game1.getAllFarmers())
+            foreach (Farmer farmhand in Game1.getAllFarmers())
             {
                 ProfessionsData professionsData = new();
-                professionsData.PlayerID = farmer.UniqueMultiplayerID;
-                professionsData.Professions = farmer.professions;
+                professionsData.DisplayName = farmhand.displayName;
+                professionsData.PlayerID = farmhand.UniqueMultiplayerID;
+                professionsData.Professions = farmhand.professions;
                 model.OriginalProfessions.Add(professionsData);
             }
-            SaveSharedSkillsData(model);
+            Utils.SaveSharedProfessionsData(model, true);
             UpdateFarmerProfessions();
         }
 
@@ -84,22 +110,12 @@ namespace SharedProfessions
         /// <param name="e">The event arguments.</param>
         private void OnSaving(object sender, SavingEventArgs e)
         {
-            if (!PendingLevelChangedUpdates)
+            RevertFarmerProfessions();
+            foreach (long PlayerID in disconnectedFarmhands)
             {
-                RevertFarmerProfessions();
-                return;
+                RevertFarmhandProfessions(PlayerID);
             }
-            PendingLevelChangedUpdates = false;
-            if (who.IsMainPlayer)
-            {
-                UpdateOriginalProfessions(who.UniqueMultiplayerID, who.professions);
-                return;
-            }
-            SharedProfessionsMessage message = new();
-            message.OriginalProfessions = who.professions;
-            message.PlayerID = who.UniqueMultiplayerID;
-            this.Monitor.Log($"Updating Farmhand {who.displayName} Original Professions: {message.OriginalProfessions}", LogLevel.Debug);
-            this.Helper.Multiplayer.SendMessage(message, "OnUpdateProfessions", modIDs: new[] { this.ModManifest.UniqueID });
+            disconnectedFarmhands.Clear();
         }
 
         /// <summary>The method called after the game finishes writing data to the save file.</summary>
@@ -110,150 +126,133 @@ namespace SharedProfessions
             UpdateFarmerProfessions();
         }
 
-        /// <summary>The method called after a player skill level changes. This happens as soon as they level
-        ///     up, not when the game notifies the player after their character goes to bed.</summary>
-        /// <param name="sender">The event sender.</param>
-        /// <param name="e">The event arguments.</param>
-        private void OnLevelChanged(object sender, LevelChangedEventArgs e)
-        {
-            if (e.NewLevel % 5 != 0 && (e.NewLevel % 5 > 0 && e.OldLevel > 5))
-            {
-                return;
-            }
-            PendingLevelChangedUpdates = true;
-            this.Monitor.Log($"PendingLevelChangedUpdates: {PendingLevelChangedUpdates}", LogLevel.Debug);
-        }
-
         public void OnModMessageReceived(object sender, ModMessageReceivedEventArgs e)
         {
-            if (e.FromModID != this.ModManifest.UniqueID)
-            {
+            if (e.FromModID != ModManifest.UniqueID)
                 return;
-            }
-            if (!who.IsMainPlayer)
+            farmer = Game1.player;
+            SharedProfessionsMessage message = e.ReadAs<SharedProfessionsMessage>();
+            if (!farmer.IsMainPlayer) // Farmhand Events
             {
+                if (message.PlayerID != farmer.UniqueMultiplayerID)
+                    return;
                 if (e.Type == "OriginalProfessions")
                 {
-                    SharedProfessionsMessage message = e.ReadAs<SharedProfessionsMessage>();
-                    if (message.PlayerID == who.UniqueMultiplayerID)
-                    {
-                        who.professions.Set(message.OriginalProfessions);
-                    }
-                    this.Monitor.Log($"Received Farmer Professions: {who.professions}", LogLevel.Debug);
+                    farmer.professions.Set(message.OriginalProfessions);
+                    RevalidateFarmerHealth();
+                    Monitor.Log($"Reverted to Original Professions: {farmer.professions}", LogLevel.Debug);
                     return;
                 }
             }
-            var model = ReadSharedSkillsData();
-            int PlayerIndex = GetPlayerProfessionsDataIndex(e.FromPlayerID);
+            // Host Only Events
             if (e.Type == "RequestOriginalProfessions")
             {
-                this.Monitor.Log($"Farmer: {Game1.getFarmer(e.FromPlayerID).displayName} requested original professions", LogLevel.Debug);
-                SharedProfessionsMessage message = new();
-                message.OriginalProfessions = model.OriginalProfessions[PlayerIndex].Professions;
-                message.PlayerID = model.OriginalProfessions[PlayerIndex].PlayerID;
-                this.Monitor.Log($"Sending Farmer Professions: {message.OriginalProfessions}", LogLevel.Debug);
-                this.Helper.Multiplayer.SendMessage(message, "OriginalProfessions", modIDs: new[] { this.ModManifest.UniqueID });
+                SendOriginalProfessions(e.FromPlayerID);
             }
             else if (e.Type == "OnUpdateProfessions")
             {
-                SharedProfessionsMessage message = e.ReadAs<SharedProfessionsMessage>();
-                model.OriginalProfessions[PlayerIndex].Professions = message.OriginalProfessions;
-                SaveSharedSkillsData(model);
-            }
-            else if (e.Type == "PendingLevelChangedUpdates")
-            {
-                SharedProfessionsMessage message = e.ReadAs<SharedProfessionsMessage>();
-                model.OriginalProfessions[PlayerIndex].PendingLevelChangedUpdates = message.PendingLevelChangedUpdates;
-                SaveSharedSkillsData(model);
+                OnUpdateOriginalProfessions(e.FromPlayerID, message.OriginalProfessions);
             }
         }
 
-        private int GetPlayerProfessionsDataIndex(long PlayerID)
+        private void SendOriginalProfessions(long PlayerID)
         {
-            var model = ReadSharedSkillsData();
-            foreach (ProfessionsData professionsData in model.OriginalProfessions)
-            {
-                if (professionsData.PlayerID == PlayerID)
-                {
-                    return model.OriginalProfessions.IndexOf(professionsData);
-                }
-            }
-            return -1;
+            ProfessionsData professionsData = Utils.GetCurrentPlayerData(PlayerID);
+            Monitor.Log($"Farmhand {professionsData.DisplayName} requested original professions.", LogLevel.Debug);
+            SharedProfessionsMessage newMessage = new();
+            newMessage.OriginalProfessions = professionsData.Professions;
+            newMessage.PlayerID = PlayerID;
+            Monitor.Log($"Sending {professionsData.DisplayName}'s professions: {string.Join(",", newMessage.OriginalProfessions)}", LogLevel.Debug);
+            Helper.Multiplayer.SendMessage(newMessage, "OriginalProfessions", modIDs: new[] { ModManifest.UniqueID });
         }
 
-        private void UpdateOriginalProfessions(long PlayerID, IList<int> Professions)
+        private void OnUpdateOriginalProfessions(long PlayerID, IList<int> Professions)
         {
-            var model = ReadSharedSkillsData();
-            int PlayerIndex = GetPlayerProfessionsDataIndex(PlayerID);
-            model.OriginalProfessions[PlayerIndex].Professions = Professions;
-            SaveSharedSkillsData(model);
-            foreach (ProfessionsData professionsData in model.OriginalProfessions)
-            {
-                if (professionsData.PlayerID == PlayerID)
-                {
-                    int ExistingIndex = model.OriginalProfessions.IndexOf(professionsData);
-                    model.OriginalProfessions.RemoveAt(ExistingIndex);
-                    professionsData.Professions = Professions;
-                    model.OriginalProfessions.Insert(ExistingIndex, professionsData);
-                    SaveSharedSkillsData(model);
-                    break;
-                }
-            }
-        }
-
-        private void SaveSharedSkillsData(SharedProfessionsData model)
-        {
-            this.Helper.Data.WriteJsonFile(Game1.GetSaveGameName() + ".json", model);
-        }
-
-        private SharedProfessionsData ReadSharedSkillsData()
-        {
-            return this.Helper.Data.ReadJsonFile<SharedProfessionsData>(Game1.GetSaveGameName() + ".json") ?? new SharedProfessionsData();
+            ProfessionsData professionsData = Utils.GetCurrentPlayerData(PlayerID);
+            professionsData.Professions = Professions;
+            professionsData.DisplayName = Game1.getFarmer(PlayerID).displayName;
+            Utils.UpdateProfessionsData(professionsData);
+            Monitor.Log($"Updated Farmhand {professionsData.DisplayName} Original Professions: {string.Join(",", Professions)}", LogLevel.Debug);
         }
 
         private void RevertFarmerProfessions()
         {
-            this.Monitor.Log($"Reverting Farmer Professions", LogLevel.Debug);
-            if (!who.IsMainPlayer)
+            Monitor.Log($"Reverting Farmer Professions", LogLevel.Debug);
+            if (!farmer.IsMainPlayer) // Farmhands
             {
                 SharedProfessionsMessage message = new();
-                message.PlayerID = who.UniqueMultiplayerID;
-                this.Helper.Multiplayer.SendMessage(message, "RequestOriginalProfessions", modIDs: new[] { this.ModManifest.UniqueID });
+                message.PlayerID = farmer.UniqueMultiplayerID;
+                Helper.Multiplayer.SendMessage(message, "RequestOriginalProfessions", modIDs: new[] { ModManifest.UniqueID });
                 return;
             }
-            var model = ReadSharedSkillsData();
-            foreach (ProfessionsData professionsData in model.OriginalProfessions)
-            {
-                if (professionsData.PlayerID == who.UniqueMultiplayerID)
-                {
-                    who.professions.Set(professionsData.Professions);
-                }
-                break;
-            }
-            this.Monitor.Log($"Reverted to Original Professions: {who.professions}", LogLevel.Debug);
+            // Host
+            ProfessionsData professionsData = Utils.GetCurrentPlayerData(farmer.UniqueMultiplayerID);
+            Monitor.Log($"{string.Join(',', professionsData.Professions)}", LogLevel.Info);
+            farmer.professions.Set(professionsData.Professions);
+            RevalidateFarmerHealth();
+            Monitor.Log($"Reverted to Original Professions: {farmer.professions}", LogLevel.Debug);
         }
 
         private void UpdateFarmerProfessions()
         {
-            this.Monitor.Log($"Updating Farmer Professions - Before: {who.professions}", LogLevel.Debug);
+            Monitor.Log($"Updating Farmer Professions - Before: {farmer.professions}", LogLevel.Debug);
             foreach (Farmer farmhand in Game1.getAllFarmers())
             {
                 foreach (int profession in farmhand.professions)
                 {
-                    //this.Monitor.Log($"Player ID: {farmer.UniqueMultiplayerID} | Player Has Profession?: {farmer.professions.Contains(profession)}", LogLevel.Debug);
-                    if (farmhand.UniqueMultiplayerID != who.UniqueMultiplayerID && !who.professions.Contains(profession))
+                    if (farmhand.UniqueMultiplayerID != farmer.UniqueMultiplayerID && !farmer.professions.Contains(profession))
                     {
-                        who.professions.Add(profession);
-                        if (profession == 24)
-                            who.maxHealth += 15;
-                        if (profession == 27)
-                            who.maxHealth += 25;
-                        if (who.health != who.maxHealth)
-                            who.health = who.maxHealth;
+                        farmer.professions.Add(profession);
                     }
                 }
             }
-            this.Monitor.Log($"Updating Farmer Professions - After: {who.professions}", LogLevel.Debug);
+            RevalidateFarmerHealth();
+            Monitor.Log($"Updated Farmer Professions - After: {farmer.professions}", LogLevel.Debug);
+        }
+
+        private void RevertFarmhandProfessions(long PlayerID)
+        {
+            ProfessionsData professionsData = Utils.GetCurrentPlayerData(PlayerID);
+            foreach (Farmer farmer in Game1.getAllFarmers())
+            {
+                if (farmer.UniqueMultiplayerID == PlayerID)
+                {
+                    farmer.professions.Set(professionsData.Professions);
+                }
+            }
+            Monitor.Log($"Reverted Disconnected Farmhand {professionsData.DisplayName}", LogLevel.Debug);
+        }
+
+        // Refer to StardewValley.Menus.LevelUpMenu.RevalidateHealth
+        private void RevalidateFarmerHealth()
+        {
+            int expected_max_health = 100;
+            if (farmer.mailReceived.Contains("qiCave"))
+            {
+                expected_max_health += 25;
+            }
+            for (int i = 1; i <= farmer.GetUnmodifiedSkillLevel(4); i++)
+            {
+                if (!farmer.newLevels.Contains(new Point(4, i)) && i != 5 && i != 10)
+                {
+                    expected_max_health += 5;
+                }
+            }
+            if (farmer.professions.Contains(24))
+            {
+                expected_max_health += 15;
+            }
+            if (farmer.professions.Contains(27))
+            {
+                expected_max_health += 25;
+            }
+            if (farmer.maxHealth < expected_max_health)
+            {
+                Monitor.Log($"Fixing max health of: {farmer.Name} was {farmer.maxHealth} (expected: {expected_max_health})", LogLevel.Debug);
+                int difference = expected_max_health - farmer.maxHealth;
+                farmer.maxHealth = expected_max_health;
+                farmer.health += difference;
+            }
         }
     }
 }
