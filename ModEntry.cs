@@ -73,8 +73,8 @@ namespace SharedProfessions
                 mod: this.ModManifest,
                 reset: () => this.Config = new ModConfig(),
                 save: () => {
-                    this.Helper.WriteConfig(this.Config);
                     UpdateExcludedProfessions();
+                    this.Helper.WriteConfig(this.Config);
                 }
             );
 
@@ -512,12 +512,18 @@ namespace SharedProfessions
             {
                 expected_max_health += 25;
             }
+            Monitor.Log($"Fixing max health of: {farmer.Name} was {farmer.maxHealth} (expected: {expected_max_health})", LogLevel.Trace);
             if (farmer.maxHealth < expected_max_health)
             {
-                Monitor.Log($"Fixing max health of: {farmer.Name} was {farmer.maxHealth} (expected: {expected_max_health})", LogLevel.Trace);
                 int difference = expected_max_health - farmer.maxHealth;
                 farmer.maxHealth = expected_max_health;
                 farmer.health += difference;
+            }
+            else // Fix for not updating health values when config was changed
+            {
+                int difference = farmer.maxHealth - expected_max_health;
+                farmer.maxHealth = expected_max_health;
+                farmer.health = farmer.health > difference ? farmer.health - difference : 20;
             }
         }
 
@@ -525,12 +531,12 @@ namespace SharedProfessions
         {
             if (Context.IsMainPlayer)
                 ResetExcludedProfessions();
+                UpdateFarmerProfessions();
             if (!Game1.IsMultiplayer || !Context.IsMainPlayer)
                 return;
             SharedProfessionsMessage newMessage = new();
             newMessage.ExcludedProfessions = ExcludedProfessions;
             Helper.Multiplayer.SendMessage(newMessage, "UpdateAllFarmhandsExcludedProfessions", modIDs: new[] { ModManifest.UniqueID });
-            UpdateFarmerProfessions();
         }
 
         // SetExcludedProfessions
