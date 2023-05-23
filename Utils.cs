@@ -20,7 +20,7 @@ namespace SharedProfessions
         public static void SaveSharedProfessionsData(SharedProfessionsData model, bool isBackup = false)
         {
             var oldSharedProfessionsData = ReadSharedProfessionsData();
-            if (oldSharedProfessionsData.OriginalProfessions.Count != 0 && isBackup)
+            if (isBackup && oldSharedProfessionsData != null && oldSharedProfessionsData.OriginalProfessions.Count != 0)
             {
                 Helper.Data.WriteJsonFile("backup/" + Game1.GetSaveGameName() + "-" + DateTime.Now.ToString("yyyyMMddHHmm") + ".json", oldSharedProfessionsData);
             }
