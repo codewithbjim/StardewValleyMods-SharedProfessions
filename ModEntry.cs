@@ -21,6 +21,7 @@ namespace SharedProfessions
         private readonly IList<long> disconnectedFarmhands = new List<long>();
         private IList<int> ExcludedProfessions = new List<int>();
         private IList<int> OriginalProfessions = new List<int>();
+        private string ProfessionsFile = "";
 
         /*********
         ** Public methods
@@ -284,6 +285,7 @@ namespace SharedProfessions
             var model = Utils.ReadSharedProfessionsData();
             Utils.SaveSharedProfessionsData(model, true);
         }
+
         /// <summary>The method called after the connection with a peer is severed.</summary>
         /// <param name="sender">The event sender.</param>
         /// <param name="e">The event arguments.</param>
@@ -315,8 +317,10 @@ namespace SharedProfessions
         private void OnSaveLoaded(object sender, SaveLoadedEventArgs e)
         {
             farmer = Game1.player;
+            ProfessionsFile = Game1.GetSaveGameName() + "-" + farmer.displayName + ".json";
             if (!Context.IsMainPlayer)
                 return;
+            Utils.SaveCurrentPlayerData(farmer.professions);
             ResetExcludedProfessions();
             Monitor.Log($"Excluded Professions{string.Join(',', ExcludedProfessions)}", LogLevel.Trace);
             var model = new SharedProfessionsData();
@@ -364,28 +368,23 @@ namespace SharedProfessions
                 if (e.Type == "UpdateAllFarmhandsExcludedProfessions")
                 {
                     ExcludedProfessionsUpdated(message.ExcludedProfessions);
-                    return;
                 }
                 if (message.PlayerID != farmer.UniqueMultiplayerID)
                     return;
                 if (e.Type == "UpdateExcludedProfessions")
                 {
                     ExcludedProfessionsUpdated(message.ExcludedProfessions);
-                    return;
                 }
                 else if (e.Type == "OriginalProfessions")
                 {
                     OriginalProfessions = message.OriginalProfessions;
-                    RevertFarmhandProfessions();
-                    return;
+                    Utils.SaveCurrentPlayerData(OriginalProfessions);
+                    RevertFarmerProfessions();
                 }
+                return;
             }
             // Host Only Events
-            if (e.Type == "RequestOriginalProfessions")
-            {
-                SendOriginalProfessions(e.FromPlayerID);
-            }
-            else if (e.Type == "OnUpdateProfessions")
+            if (e.Type == "OnProfessionsUpdated")
             {
                 OnUpdateOriginalProfessions(e.FromPlayerID, message.OriginalProfessions);
             }
@@ -398,7 +397,7 @@ namespace SharedProfessions
         private void ExcludedProfessionsUpdated(IList<int> excludedProfessions)
         {
             Monitor.Log($"Received Excluded Professions: {string.Join(',', excludedProfessions)}", LogLevel.Trace);
-            RevertFarmhandProfessions();
+            RevertFarmerProfessions();
             ExcludedProfessions = excludedProfessions;
             UpdateFarmerProfessions();
         }
@@ -415,7 +414,7 @@ namespace SharedProfessions
 
         private void SendOriginalProfessions(long PlayerID)
         {
-            ProfessionsData professionsData = Utils.GetCurrentPlayerData(PlayerID);
+            ProfessionsData professionsData = Utils.GetPlayerDataByID(PlayerID);
             Monitor.Log($"Farmhand {professionsData.DisplayName} requested original professions.", LogLevel.Trace);
             SharedProfessionsMessage newMessage = new();
             newMessage.OriginalProfessions = professionsData.Professions;
@@ -426,33 +425,17 @@ namespace SharedProfessions
 
         private void OnUpdateOriginalProfessions(long PlayerID, IList<int> Professions)
         {
-            ProfessionsData professionsData = Utils.GetCurrentPlayerData(PlayerID);
+            ProfessionsData professionsData = Utils.GetPlayerDataByID(PlayerID);
             professionsData.Professions = Professions;
             professionsData.DisplayName = Game1.getFarmer(PlayerID).displayName;
             Utils.UpdateProfessionsData(professionsData);
             Monitor.Log($"Updated Farmhand {professionsData.DisplayName} Original Professions: {string.Join(",", Professions)}", LogLevel.Trace);
         }
 
-        private void RevertFarmhandProfessions()
-        {
-            farmer.professions.Set(OriginalProfessions);
-            RevalidateFarmerHealth();
-            Monitor.Log($"Reverted to Original Professions: {farmer.professions}", LogLevel.Trace);
-        }
-
         private void RevertFarmerProfessions()
         {
             Monitor.Log($"Reverting Farmer Professions", LogLevel.Trace);
-            if (!farmer.IsMainPlayer) // Farmhands
-            {
-                SharedProfessionsMessage message = new();
-                message.PlayerID = farmer.UniqueMultiplayerID;
-                Helper.Multiplayer.SendMessage(message, "RequestOriginalProfessions", modIDs: new[] { ModManifest.UniqueID });
-                return;
-            }
-            // Host
-            ProfessionsData professionsData = Utils.GetCurrentPlayerData(farmer.UniqueMultiplayerID);
-            Monitor.Log($"{string.Join(',', professionsData.Professions)}", LogLevel.Info);
+            ProfessionsData professionsData = Utils.GetCurrentPlayerData();
             farmer.professions.Set(professionsData.Professions);
             OriginalProfessions = professionsData.Professions;
             RevalidateFarmerHealth();
@@ -478,7 +461,7 @@ namespace SharedProfessions
 
         private void RevertFarmhandProfessions(long PlayerID)
         {
-            ProfessionsData professionsData = Utils.GetCurrentPlayerData(PlayerID);
+            ProfessionsData professionsData = Utils.GetPlayerDataByID(PlayerID);
             foreach (Farmer farmer in Game1.getAllFarmers())
             {
                 if (farmer.UniqueMultiplayerID == PlayerID)

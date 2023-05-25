@@ -61,10 +61,25 @@ namespace SharedProfessions
             return -1;
         }
 
-        public static ProfessionsData GetCurrentPlayerData(long PlayerID)
+        public static ProfessionsData GetPlayerDataByID(long PlayerID)
         {
             var model = ReadSharedProfessionsData();
             return model.OriginalProfessions[GetPlayerProfessionsDataIndex(PlayerID)];
+        }
+
+        public static void SaveCurrentPlayerData(IList<int> professions)
+        {
+            string professionsFile = Game1.GetSaveGameName() + "-" + Game1.player.displayName + ".json";
+            ProfessionsData professionsData = Helper.Data.ReadJsonFile<ProfessionsData>(professionsFile) ?? new();
+            professionsData.DisplayName = Game1.player.displayName;
+            professionsData.PlayerID = Game1.player.UniqueMultiplayerID;
+            professionsData.Professions = professions;
+            Helper.Data.WriteJsonFile(professionsFile, professionsData);
+        }
+
+        public static ProfessionsData GetCurrentPlayerData()
+        {
+            return Helper.Data.ReadJsonFile<ProfessionsData>(Game1.GetSaveGameName() + "-" + Game1.player.displayName + ".json");
         }
 
         // Update Farmer Professions

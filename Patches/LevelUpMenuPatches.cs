@@ -11,9 +11,6 @@ namespace SharedProfessions.Patches
         private static IMonitor Monitor;
         private static IModHelper Helper;
         private static IManifest ModManifest;
-        private static ProfessionsData FarmerProfessionsData;
-        private static Farmer farmer;
-        private static bool updatedProfessions;
 
         internal static void Initialize(IMonitor monitor, IModHelper helper, IManifest modManifest)
         {
@@ -26,20 +23,14 @@ namespace SharedProfessions.Patches
         {
             try
             {
-                if (!__instance.isProfessionChooser || __instance.hasUpdatedProfessions)
-                    return true;
-                farmer = Game1.player;
-                if (!farmer.IsMainPlayer)
+                if (__instance.isProfessionChooser && !__instance.hasUpdatedProfessions)
                 {
-                    SharedProfessionsMessage message = new();
-                    Monitor.Log($"Requesting Farmer {farmer.displayName} Professions", LogLevel.Trace);
-                    Helper.Multiplayer.SendMessage(message, "RequestOriginalProfessions", modIDs: new[] { ModManifest.UniqueID });
-                    return true;
+                    Farmer farmer = Game1.player;
+                    ProfessionsData professionsData = Utils.GetCurrentPlayerData();
+                    farmer.professions.Set(professionsData.Professions);
+                    Utils.SaveCurrentPlayerData(farmer.professions);
+                    Monitor.Log($"Reverted Farmer Professions Data Before Professions Update: {farmer.professions}", LogLevel.Trace);
                 }
-                FarmerProfessionsData = Utils.GetCurrentPlayerData(farmer.UniqueMultiplayerID);
-                farmer.professions.Set(FarmerProfessionsData.Professions);
-                Utils.UpdateOriginalProfessions(farmer.UniqueMultiplayerID, FarmerProfessionsData.Professions);
-                Monitor.Log($"Reverted Farmer Professions Data: {farmer.professions}", LogLevel.Trace);
                 return true;
             }
             catch (Exception ex)
@@ -54,22 +45,22 @@ namespace SharedProfessions.Patches
             try
             {
                 IReflectedField<int> currentLevelField = Helper.Reflection.GetField<int>(__instance, "currentLevel", false);
-                if ((__instance.isProfessionChooser && __instance.hasUpdatedProfessions) || currentLevelField == null || currentLevelField.GetValue() % 5 != 0 || updatedProfessions)
+                if ((__instance.isProfessionChooser && __instance.hasUpdatedProfessions) || currentLevelField == null || currentLevelField.GetValue() % 5 != 0)
                     return;
-                farmer = Game1.player;
+                Farmer farmer = Game1.player;
+                Utils.SaveCurrentPlayerData(farmer.professions);
                 if (!Context.IsMainPlayer)
                 {
                     SharedProfessionsMessage message = new();
                     message.OriginalProfessions = farmer.professions;
                     Monitor.Log($"Updating Farmhand {farmer.displayName}'s original professions: {message.OriginalProfessions}", LogLevel.Trace);
-                    Helper.Multiplayer.SendMessage(message, "OnUpdateProfessions", modIDs: new[] { ModManifest.UniqueID });
+                    Helper.Multiplayer.SendMessage(message, "OnProfessionsUpdated", modIDs: new[] { ModManifest.UniqueID });
                     return;
                 }
-                FarmerProfessionsData = Utils.GetCurrentPlayerData(farmer.UniqueMultiplayerID);
-                FarmerProfessionsData.Professions = farmer.professions;
+                ProfessionsData professionsData = Utils.GetPlayerDataByID(farmer.UniqueMultiplayerID);
+                professionsData.Professions = farmer.professions;
                 Utils.UpdateOriginalProfessions(farmer.UniqueMultiplayerID, farmer.professions);
                 Monitor.Log($"Updating Farmhand {farmer.displayName}'s original professions: {farmer.professions}", LogLevel.Trace);
-                updatedProfessions = true;
             }
             catch (Exception ex)
             {
