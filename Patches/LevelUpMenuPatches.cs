@@ -27,8 +27,8 @@ namespace SharedProfessions.Patches
                 {
                     Farmer farmer = Game1.player;
                     ProfessionsData professionsData = Utils.GetCurrentPlayerData();
-                    farmer.professions.Set(professionsData.Professions);
-                    Utils.SaveCurrentPlayerData(farmer.professions);
+                    farmer = Utils.UpdateFarmerProfession(farmer, professionsData.Professions);
+                    Utils.SaveCurrentPlayerData(Utils.NetIntHashSetToList(farmer.professions));
                     Monitor.Log($"Reverted Farmer Professions Data Before Professions Update: {farmer.professions}", LogLevel.Trace);
                 }
                 return true;
@@ -48,18 +48,19 @@ namespace SharedProfessions.Patches
                 if ((__instance.isProfessionChooser && __instance.hasUpdatedProfessions) || currentLevelField == null || currentLevelField.GetValue() % 5 != 0)
                     return;
                 Farmer farmer = Game1.player;
-                Utils.SaveCurrentPlayerData(farmer.professions);
+                IList<int> farmerProfessions = Utils.NetIntHashSetToList(farmer.professions);
+                Utils.SaveCurrentPlayerData(farmerProfessions);
                 if (!Context.IsMainPlayer)
                 {
                     SharedProfessionsMessage message = new();
-                    message.OriginalProfessions = farmer.professions;
+                    message.OriginalProfessions = farmerProfessions;
                     Monitor.Log($"Updating Farmhand {farmer.displayName}'s original professions: {message.OriginalProfessions}", LogLevel.Trace);
                     Helper.Multiplayer.SendMessage(message, "OnProfessionsUpdated", modIDs: new[] { ModManifest.UniqueID });
                     return;
                 }
                 ProfessionsData professionsData = Utils.GetPlayerDataByID(farmer.UniqueMultiplayerID);
-                professionsData.Professions = farmer.professions;
-                Utils.UpdateOriginalProfessions(farmer.UniqueMultiplayerID, farmer.professions);
+                professionsData.Professions = farmerProfessions;
+                Utils.UpdateOriginalProfessions(farmer.UniqueMultiplayerID, farmerProfessions);
                 Monitor.Log($"Updating Farmhand {farmer.displayName}'s original professions: {farmer.professions}", LogLevel.Trace);
             }
             catch (Exception ex)

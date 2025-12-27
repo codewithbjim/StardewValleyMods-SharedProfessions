@@ -67,6 +67,7 @@ namespace SharedProfessions
             return model.OriginalProfessions[GetPlayerProfessionsDataIndex(PlayerID)];
         }
 
+
         public static void SaveCurrentPlayerData(IList<int> professions)
         {
             string professionsFile = Game1.GetSaveGameName() + "-" + Game1.player.displayName + ".json";
@@ -83,21 +84,43 @@ namespace SharedProfessions
         }
 
         // Update Farmer Professions
-        public static IList<int> GetUpdatedFarmerProfessions(Farmer farmer)
+        //public static IList<int> GetUpdatedFarmerProfessions(Farmer farmer)
+        //{
+        //    Monitor.Log($"Updating Farmer Professions - Before: {farmer.professions}", LogLevel.Trace);
+        //    foreach (Farmer farmhand in Game1.getAllFarmers())
+        //    {
+        //        foreach (int profession in farmhand.professions)
+        //        {
+        //            if (farmhand.UniqueMultiplayerID != farmer.UniqueMultiplayerID && !farmer.professions.Contains(profession))
+        //            {
+        //                farmer.professions.Add(profession);
+        //            }
+        //        }
+        //    }
+        //    Monitor.Log($"Updating Farmer Professions - After: {farmer.professions}", LogLevel.Trace);
+        //    return farmer.professions;
+        //}
+
+        // Stardew Valley 1.6 Compatibility Utils
+        public static IList<int> NetIntHashSetToList(Netcode.NetIntHashSet professions)
         {
-            Monitor.Log($"Updating Farmer Professions - Before: {farmer.professions}", LogLevel.Trace);
-            foreach (Farmer farmhand in Game1.getAllFarmers())
+            List<int> professionsList = new();
+            foreach (int profession in professions)
             {
-                foreach (int profession in farmhand.professions)
-                {
-                    if (farmhand.UniqueMultiplayerID != farmer.UniqueMultiplayerID && !farmer.professions.Contains(profession))
-                    {
-                        farmer.professions.Add(profession);
-                    }
-                }
+                professionsList.Add(profession);
             }
-            Monitor.Log($"Updating Farmer Professions - After: {farmer.professions}", LogLevel.Trace);
-            return farmer.professions;
+            return professionsList;
+        }
+
+        public static Farmer UpdateFarmerProfession(Farmer farmer, IList<int> items)
+        {
+            farmer.professions.Clear();
+            foreach (var profession in items)
+            {
+                farmer.professions.Add(profession);
+            }
+
+            return farmer;
         }
     }
 }

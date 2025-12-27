@@ -320,16 +320,18 @@ namespace SharedProfessions
             ProfessionsFile = Game1.GetSaveGameName() + "-" + farmer.displayName + ".json";
             if (!Context.IsMainPlayer)
                 return;
-            Utils.SaveCurrentPlayerData(farmer.professions);
+            IList<int> farmerProfessions = Utils.NetIntHashSetToList(farmer.professions);
+            Utils.SaveCurrentPlayerData(farmerProfessions);
             ResetExcludedProfessions();
             Monitor.Log($"Excluded Professions{string.Join(',', ExcludedProfessions)}", LogLevel.Trace);
             var model = new SharedProfessionsData();
-            foreach (Farmer farmer in Game1.getAllFarmers())
+            foreach (Farmer farmhand in Game1.getAllFarmers())
             {
                 ProfessionsData professionsData = new();
-                professionsData.DisplayName = farmer.displayName;
-                professionsData.PlayerID = farmer.UniqueMultiplayerID;
-                professionsData.Professions = farmer.professions;
+                professionsData.DisplayName = farmhand.displayName;
+                professionsData.PlayerID = farmhand.UniqueMultiplayerID;
+                professionsData.Professions = Utils.NetIntHashSetToList(farmhand.professions);
+                Monitor.Log($"{farmer.displayName} Professions: {string.Join(',', professionsData.Professions)}", LogLevel.Trace);
                 model.OriginalProfessions.Add(professionsData);
             }
             Utils.SaveSharedProfessionsData(model, true);
@@ -436,7 +438,13 @@ namespace SharedProfessions
         {
             Monitor.Log($"Reverting Farmer Professions", LogLevel.Trace);
             ProfessionsData professionsData = Utils.GetCurrentPlayerData();
-            farmer.professions.Set(professionsData.Professions);
+
+            farmer.professions.Clear();
+            foreach (var profession in professionsData.Professions)
+            {
+                farmer.professions.Add(profession);
+            }
+
             OriginalProfessions = professionsData.Professions;
             RevalidateFarmerHealth();
             Monitor.Log($"Reverted to Original Professions: {farmer.professions}", LogLevel.Trace);
@@ -466,7 +474,11 @@ namespace SharedProfessions
             {
                 if (farmer.UniqueMultiplayerID == PlayerID)
                 {
-                    farmer.professions.Set(professionsData.Professions);
+                    farmer.professions.Clear();
+                    foreach (var profession in professionsData.Professions)
+                    {
+                        farmer.professions.Add(profession);
+                    }
                 }
             }
             Monitor.Log($"Reverted Disconnected Farmhand {professionsData.DisplayName}", LogLevel.Trace);
@@ -513,8 +525,10 @@ namespace SharedProfessions
         private void UpdateExcludedProfessions()
         {
             if (Context.IsMainPlayer)
+            {
                 ResetExcludedProfessions();
                 UpdateFarmerProfessions();
+            }
             if (!Game1.IsMultiplayer || !Context.IsMainPlayer)
                 return;
             SharedProfessionsMessage newMessage = new();
